@@ -49,9 +49,13 @@ function summarizeQuestions(answers) {
   return summary;
 }
 
+function errorRate(errors, correct) {
+  return errors / Math.max(1, errors + correct);
+}
+
 function compareErrors(a, b) {
-  return b.errors - a.errors
-    || b.errors / Math.max(1, b.errors + b.correct) - a.errors / Math.max(1, a.errors + a.correct);
+  return errorRate(b.errors, b.correct) - errorRate(a.errors, a.correct)
+    || b.errors - a.errors;
 }
 
 function getPracticeAnswers(practiceAnswers) {
@@ -575,7 +579,7 @@ function StatsPage({ attempts, practiceAnswers, onPracticeAnswer, onBuildExam, o
         <div className="history-empty"><span className="empty-icon"><CheckCircle2 size={22} /></span><b>Nenhum erro neste filtro</b><p>{filteredAnswers.length ? 'Até agora, você acertou todas as questões respondidas neste filtro.' : 'Não há tentativas salvas para este tema.'}</p></div>
       ) : (
         <div className="stats-question-list">
-          <div className="stats-list-heading"><div><h2>Questões para revisar</h2><p>Ordenadas pelo número de erros acumulados.</p></div><span>{difficult.length} {difficult.length === 1 ? 'questão' : 'questões'}</span></div>
+          <div className="stats-list-heading"><div><h2>Questões para revisar</h2><p>Maior taxa de erro primeiro. Em caso de empate, vale o total de erros.</p></div><span>{difficult.length} {difficult.length === 1 ? 'questão' : 'questões'}</span></div>
           {difficult.map(({ question, correct: hits, errors, blank, appearances }) => (
             <button
               type="button"
@@ -586,7 +590,7 @@ function StatsPage({ attempts, practiceAnswers, onPracticeAnswer, onBuildExam, o
             >
               <span className="stats-question-top"><span>{question.topic} · Questão {question.number}</span><b>{errors} {errors === 1 ? 'erro' : 'erros'}</b></span>
               <span className="review-question-text">{question.text}</span>
-              <span className="stats-metrics"><span>Erros <b>{errors}</b></span><span>Acertos <b>{hits}</b></span><span>Em branco <b>{blank}</b></span><span>Aparições <b>{appearances}</b></span><span>Taxa de erro <b>{Math.round(errors / Math.max(1, errors + hits) * 100)}%</b></span></span>
+              <span className="stats-metrics"><span>Erros <b>{errors}</b></span><span>Acertos <b>{hits}</b></span><span>Em branco <b>{blank}</b></span><span>Aparições <b>{appearances}</b></span><span>Taxa de erro <b>{Math.round(errorRate(errors, hits) * 100)}%</b></span></span>
               <span className="stats-practice-label">Refazer questão <ChevronRight size={16} aria-hidden="true" /></span>
             </button>
           ))}
@@ -649,7 +653,7 @@ function ExamSetup({ counts, total, onChange, onBack, onStart, fromStats = false
         back={onBack}
         label={fromStats ? 'Estatísticas' : 'Início'}
         title={fromStats ? 'Monte seu simulado por estatísticas' : 'Monte seu simulado geral'}
-        description={fromStats ? 'Escolha de 0 a 25 questões por tema. Priorizamos as mais erradas, depois as deixadas em branco e as que você ainda não viu.' : 'Escolha quantas questões sortear de cada tema. Cada tema tem até 25 questões disponíveis.'}
+        description={fromStats ? 'Escolha de 0 a 25 questões por tema. Priorizamos as questões com maior taxa de erro, depois as deixadas em branco e as que você ainda não viu.' : 'Escolha quantas questões sortear de cada tema. Cada tema tem até 25 questões disponíveis.'}
       />
       <div className="count-list">
         {topicNames.map((name, i) => (
