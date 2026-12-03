@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowLeft, BarChart3, BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight,
@@ -673,13 +673,106 @@ function ReviewPage({ quiz, mode, selected, index, unansweredIndexes, onIndex, o
 }
 
 function ResultPage({ attempt, onBack, onHome, onExport, onHistory }) {
+  const [reviewIndex, setReviewIndex] = useState(null);
+
   return (
     <div className="result-wrap page-wrap">
       <PageHeading back={onBack} label="Histórico" title="Resultado do simulado" description={`${attempt.title} · ${new Date(attempt.date).toLocaleString('pt-BR')}`} />
       <div className="score-strip"><div><small>NOTA</small><b>{attempt.score}<span> / {attempt.total}</span></b></div><div><small>APROVEITAMENTO</small><b>{Math.round(attempt.score / attempt.total * 100)}<span>%</span></b></div><button className="primary-btn" onClick={onExport}><Download size={17} />Exportar respostas</button></div>
-      <div className="review-list"><h2>Revisão das respostas</h2>{attempt.answers.map((answer, i) => <article className="review-item" key={`${answer.question.id}-${i}`}><div className="review-qhead"><span>Questão {i + 1} · {answer.question.topic}</span><b className={answer.correct ? 'is-correct' : 'is-wrong'}>{answer.correct ? 'Correta' : answer.selected ? 'Incorreta' : 'Em branco'}</b></div><p>{answer.question.text}</p><div className="review-answer">Sua resposta: <b>{answer.selected || 'Em branco'}</b>{!answer.correct && <span> · Correta: <b>{answer.question.answer.toUpperCase()}</b></span>}</div></article>)}</div>
+      <section className="review-list">
+        <h2>Revisão das respostas</h2>
+        {attempt.answers.map(({ question, correct, selected }, index) => (
+          <button
+            type="button"
+            className="review-item review-trigger"
+            key={`${question.id}-${index}`}
+            aria-haspopup="dialog"
+            onClick={() => setReviewIndex(index)}
+          >
+            <span className="review-qhead">
+              <span>Questão {index + 1} · {question.topic}</span>
+              <b className={correct ? 'is-correct' : 'is-wrong'}>
+                {correct ? 'Correta' : selected ? 'Incorreta' : 'Em branco'}
+              </b>
+            </span>
+            <span className="review-question-text">{question.text}</span>
+            <span className="review-answer">
+              <span>Sua resposta: <b>{selected || 'Em branco'}</b>{!correct && <> · Correta: <b>{question.answer.toUpperCase()}</b></>}</span>
+              <ChevronRight size={17} className="row-arrow" aria-hidden="true" />
+            </span>
+          </button>
+        ))}
+      </section>
+      {reviewIndex !== null && (
+        <ResultQuestionDialog
+          answer={attempt.answers[reviewIndex]}
+          number={reviewIndex + 1}
+          onClose={() => setReviewIndex(null)}
+        />
+      )}
       <div className="result-actions"><button className="secondary-btn" onClick={onHistory}><History size={16} />Voltar ao histórico</button><button className="primary-btn" onClick={onHome}>Início<ChevronRight size={16} /></button></div>
     </div>
+  );
+}
+
+function ResultQuestionDialog({ answer, number, onClose }) {
+  const dialogRef = useRef(null);
+  const { question, selected } = answer;
+  const selectedKey = selected?.toUpperCase();
+  const answerKey = question.answer.toUpperCase();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const trigger = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      trigger?.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="result-question-dialog"
+      aria-labelledby="result-question-title"
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+    >
+      <div className="result-question-content">
+        <header className="result-question-header">
+          <h2 id="result-question-title">Questão {number}</h2>
+          <button type="button" className="dialog-close" aria-label="Fechar revisão" onClick={() => dialogRef.current.close()}>
+            <X size={20} />
+          </button>
+        </header>
+        <p className="result-question-prompt">{question.text}</p>
+        {!selectedKey && <p className="result-question-blank">Você deixou esta questão em branco.</p>}
+        <ul className="options result-question-options">
+          {question.options.map((option) => {
+            const key = option.key.toUpperCase();
+            const isSelected = key === selectedKey;
+            const isCorrect = key === answerKey;
+            const statusClass = isCorrect ? 'correct' : isSelected ? 'wrong' : '';
+            return (
+              <li key={option.key} className={`option ${statusClass}`}>
+                <span className="option-letter">{option.key}</span>
+                <div>
+                  <span>{option.text}</span>
+                  {(isSelected || isCorrect) && (
+                    <span className="result-option-label">
+                      {isSelected && 'Sua resposta'}{isSelected && isCorrect && ' · '}{isCorrect && 'Resposta correta'}
+                    </span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </dialog>
   );
 }
 

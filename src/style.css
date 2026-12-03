@@ -284,3 +284,109 @@
 .theme-dark .hint-toggle{color:#8fd0d7}
 .theme-dark .hint-toggle:hover{color:#c0edf0}
 .theme-dark .question-hint p{color:#c0cfdd}
+
+.review-trigger {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.review-trigger:hover { background: #f2f6fc; }
+.theme-dark .review-trigger:hover { background: #203145; }
+
+.review-question-text {
+  display: block;
+  margin: 9px 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.review-trigger .review-answer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.result-question-dialog {
+  width: min(560px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 18px 55px #0e213d40;
+  overscroll-behavior: contain;
+}
+
+.result-question-dialog::backdrop { background: #10213baa; }
+
+.result-question-content { padding: clamp(14px, 4vw, 24px); }
+
+.result-question-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.result-question-header h2 {
+  margin: 0;
+  font: 700 18px Manrope, sans-serif;
+}
+
+.result-question-header .dialog-close {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.result-question-prompt {
+  margin: 8px 0 16px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.result-question-blank {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.result-question-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result-question-options .option {
+  font-size: 14px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+
+.result-option-label {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.result-question-options .correct .result-option-label { color: #216f48; }
+.result-question-options .wrong .result-option-label { color: #a53e3e; }
+
+.theme-dark .result-question-dialog {
+  background: #172333;
+  border-color: #2b3a4b;
+  color: #e7edf5;
+}
+
+.theme-dark .result-question-options .correct .result-option-label { color: #96dfb6; }
+.theme-dark .result-question-options .wrong .result-option-label { color: #ffb3b3; }
