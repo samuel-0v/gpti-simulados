@@ -35,6 +35,55 @@ function shuffle(items) {
   return result;
 }
 
+function summarizeQuestions(answers) {
+  const summary = new Map();
+  for (const answer of answers) {
+    const { question } = answer;
+    const counts = summary.get(question.id) || { question, correct: 0, errors: 0, blank: 0, appearances: 0 };
+    counts.appearances += 1;
+    if (!answer.selected) counts.blank += 1;
+    else if (answer.correct) counts.correct += 1;
+    else counts.errors += 1;
+    summary.set(question.id, counts);
+  }
+  return summary;
+}
+
+function compareErrors(a, b) {
+  return b.errors - a.errors
+    || b.errors / Math.max(1, b.errors + b.correct) - a.errors / Math.max(1, a.errors + a.correct);
+}
+
+function getPracticeAnswers(practiceAnswers) {
+  return practiceAnswers.flatMap((answer) => {
+    const question = questionsById.get(answer.questionId);
+    return question ? [{ ...answer, question }] : [];
+  });
+}
+
+function buildStatsExam(counts, attempts, practiceAnswers) {
+  const summary = summarizeQuestions([
+    ...attempts.flatMap((attempt) => attempt.answers),
+    ...getPracticeAnswers(practiceAnswers),
+  ]);
+  return quizzes.flatMap((quiz, index) => {
+    const missed = [];
+    const blank = [];
+    const unseen = [];
+    const correct = [];
+    for (const { id } of quiz.questions) {
+      const question = questionsById.get(id);
+      const stats = summary.get(id);
+      if (stats?.errors) missed.push(stats);
+      else if (stats?.blank) blank.push(question);
+      else if (!stats) unseen.push(question);
+      else correct.push(question);
+    }
+    const ranked = shuffle(missed).sort(compareErrors).map(({ question }) => question);
+    return [...ranked, ...shuffle(blank), ...shuffle(unseen), ...shuffle(correct)].slice(0, counts[index]);
+  });
+}
+
 function App() {
   const [saved, setSaved] = useState(readSaved);
   const [screen, setScreen] = useState('home');
@@ -44,6 +93,7 @@ function App() {
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState({});
   const [examCounts, setExamCounts] = useState(topicNames.map(() => 5));
+  const [statsExamCounts, setStatsExamCounts] = useState(topicNames.map(() => 5));
   const [clearDialog, setClearDialog] = useState(false);
   const [deleteAttempt, setDeleteAttempt] = useState(null);
   const [exitDialog, setExitDialog] = useState(false);
@@ -175,6 +225,11 @@ function App() {
     openQuiz('Simulado geral', 'exam', shuffle(questions));
   };
 
+  const startStatsExam = () => {
+    const questions = buildStatsExam(statsExamCounts, saved.attempts, saved.practiceAnswers);
+    if (questions.length) openQuiz('Simulado por estatísticas', 'stats-exam', shuffle(questions));
+  };
+
   const chooseAnswer = (questionId, optionKey) => {
     setSelected((previous) => ({ ...previous, [questionId]: optionKey }));
   };
@@ -275,7 +330,25 @@ function App() {
               onStart={startExam}
             />
           )}
-          {screen === 'stats' && <StatsPage attempts={saved.attempts} practiceAnswers={saved.practiceAnswers} onPracticeAnswer={recordPracticeAnswer} onBack={goHome} />}
+          {screen === 'stats' && (
+            <StatsPage
+              attempts={saved.attempts}
+              practiceAnswers={saved.practiceAnswers}
+              onPracticeAnswer={recordPracticeAnswer}
+              onBuildExam={() => setScreen('statsExamSetup')}
+              onBack={goHome}
+            />
+          )}
+          {screen === 'statsExamSetup' && (
+            <ExamSetup
+              fromStats
+              counts={statsExamCounts}
+              total={statsExamCounts.reduce((sum, count) => sum + count, 0)}
+              onChange={(topicIndex, value) => setStatsExamCounts((previous) => previous.map((count, i) => i === topicIndex ? value : count))}
+              onBack={() => setScreen('stats')}
+              onStart={startStatsExam}
+            />
+          )}
           {screen === 'history' && (
             <HistoryPage
               attempts={saved.attempts}
@@ -461,28 +534,16 @@ function PageHeading({ back, label, title, description }) {
   );
 }
 
-function StatsPage({ attempts, practiceAnswers, onPracticeAnswer, onBack }) {
+function StatsPage({ attempts, practiceAnswers, onPracticeAnswer, onBuildExam, onBack }) {
   const [filter, setFilter] = useState('all');
   const [practiceQuestion, setPracticeQuestion] = useState(null);
 
   const matchesTopic = (answer) => filter === 'all' || answer.question.topic === filter;
   const relevantAttempts = attempts.filter((attempt) => attempt.answers.some(matchesTopic));
-  const relevantPractice = practiceAnswers.flatMap((answer) => {
-    const question = questionsById.get(answer.questionId);
-    return question && matchesTopic({ question }) ? [{ ...answer, question }] : [];
-  });
+  const relevantPractice = getPracticeAnswers(practiceAnswers).filter(matchesTopic);
   const filteredAnswers = [...relevantAttempts.flatMap((attempt) => attempt.answers.filter(matchesTopic)), ...relevantPractice];
-  const questionMap = new Map();
-  filteredAnswers.forEach((answer) => {
-    const question = answer.question;
-    const current = questionMap.get(question.id) || { question, correct: 0, errors: 0, blank: 0, appearances: 0 };
-    current.appearances += 1;
-    if (!answer.selected) current.blank += 1;
-    else if (answer.correct) current.correct += 1;
-    else current.errors += 1;
-    questionMap.set(question.id, current);
-  });
-  const questions = [...questionMap.values()].sort((a, b) => b.errors - a.errors || (b.errors / Math.max(1, b.errors + b.correct)) - (a.errors / Math.max(1, a.errors + a.correct)) || a.question.number - b.question.number);
+  const questions = [...summarizeQuestions(filteredAnswers).values()]
+    .sort((a, b) => compareErrors(a, b) || a.question.number - b.question.number);
   const difficult = questions.filter((item) => item.errors > 0);
   const answered = filteredAnswers.filter((answer) => answer.selected).length;
   const correct = filteredAnswers.filter((answer) => answer.selected && answer.correct).length;
@@ -503,6 +564,11 @@ function StatsPage({ attempts, practiceAnswers, onPracticeAnswer, onBack }) {
         <article><small>RESPOSTAS AVALIADAS</small><b>{answered}</b></article>
         <article><small>APROVEITAMENTO</small><b>{answered ? Math.round(correct / answered * 100) : 0}%</b></article>
       </div>
+      <button type="button" className="exam-banner" onClick={onBuildExam}>
+        <span className="exam-symbol"><FileText size={18} aria-hidden="true" /></span>
+        <span><b>Montar simulado por estatísticas</b><small>Escolha quantas questões quer de cada tema.</small></span>
+        <ChevronRight className="row-arrow" size={17} aria-hidden="true" />
+      </button>
       {attempts.length === 0 && practiceAnswers.length === 0 ? (
         <div className="history-empty"><span className="empty-icon"><BarChart3 size={22} /></span><b>Sem dados para analisar</b><p>Finalize um simulado para ver suas estatísticas aqui.</p></div>
       ) : difficult.length === 0 ? (
@@ -576,10 +642,15 @@ function HistoryPage({ attempts, onBack, onClear, onExport, onOpen, onDelete }) 
   );
 }
 
-function ExamSetup({ counts, total, onChange, onBack, onStart }) {
+function ExamSetup({ counts, total, onChange, onBack, onStart, fromStats = false }) {
   return (
     <section className="page-wrap exam-setup">
-      <PageHeading back={onBack} label="Início" title="Monte seu simulado geral" description="Escolha quantas questões sortear de cada tema. Cada tema tem até 25 questões disponíveis." />
+      <PageHeading
+        back={onBack}
+        label={fromStats ? 'Estatísticas' : 'Início'}
+        title={fromStats ? 'Monte seu simulado por estatísticas' : 'Monte seu simulado geral'}
+        description={fromStats ? 'Escolha de 0 a 25 questões por tema. Priorizamos as mais erradas, depois as deixadas em branco e as que você ainda não viu.' : 'Escolha quantas questões sortear de cada tema. Cada tema tem até 25 questões disponíveis.'}
+      />
       <div className="count-list">
         {topicNames.map((name, i) => (
           <div className="count-row" key={name}>
@@ -587,13 +658,13 @@ function ExamSetup({ counts, total, onChange, onBack, onStart }) {
             <span className="count-topic"><b>{name}</b><small>Máximo: 25 questões</small></span>
             <div className="stepper" aria-label={`${name}: ${counts[i]} questões`}>
               <button onClick={() => onChange(i, Math.max(0, counts[i] - 1))} aria-label={`Diminuir questões de ${name}`} disabled={counts[i] === 0}><Minus size={16} /></button>
-              <input aria-label={`Quantidade de questões de ${name}`} type="number" min="0" max="25" value={counts[i]} onChange={(event) => onChange(i, Math.min(25, Math.max(0, Number(event.target.value) || 0)))} />
+              <input aria-label={`Quantidade de questões de ${name}`} type="number" min="0" max="25" value={counts[i]} onChange={(event) => onChange(i, Math.min(25, Math.max(0, Math.trunc(Number(event.target.value)) || 0)))} />
               <button onClick={() => onChange(i, Math.min(25, counts[i] + 1))} aria-label={`Aumentar questões de ${name}`} disabled={counts[i] === 25}><Plus size={16} /></button>
             </div>
           </div>
         ))}
       </div>
-      <div className="exam-summary"><span><b>{total}</b> {total === 1 ? 'questão selecionada' : 'questões selecionadas'}</span><small>As questões serão embaralhadas e escolhidas sem repetição dentro de cada tema.</small></div>
+      <div className="exam-summary"><span><b>{total}</b> {total === 1 ? 'questão selecionada' : 'questões selecionadas'}</span><small>{fromStats ? 'Se ainda faltarem questões, o simulado inclui questões já acertadas.' : 'As questões serão embaralhadas e escolhidas sem repetição dentro de cada tema.'}</small></div>
       <div className="setup-actions"><button className="secondary-btn" onClick={() => topicNames.forEach((_, i) => onChange(i, 5))}><RotateCcw size={15} />Redefinir para 5 por tema</button><button className="primary-btn" disabled={total === 0} onClick={onStart}>Começar simulado<ChevronRight size={17} /></button></div>
       {total === 0 && <p className="inline-error">Selecione pelo menos uma questão para começar.</p>}
     </section>
@@ -605,7 +676,7 @@ function SolvingHeader({ quiz, current, index, total, answeredCount, onExit }) {
   return (
     <div className="solving-header">
       <button className="solving-exit" onClick={onExit}><ChevronLeft size={18} /><span>Sair do simulado</span></button>
-      <div className="solving-title-row"><div><h1>{quiz.id === 'exam' ? quiz.title : `Simulado — ${current.topic}`}</h1><p>{current.topic}</p></div><span className="solving-clock"><Clock3 size={14} />{percent}%</span></div>
+      <div className="solving-title-row"><div><h1>{['exam', 'stats-exam'].includes(quiz.id) ? quiz.title : `Simulado — ${current.topic}`}</h1><p>{current.topic}</p></div><span className="solving-clock"><Clock3 size={14} />{percent}%</span></div>
       <div className="solving-progress"><div><b>{answeredCount} respondidas <span>de {total}</span></b><span>{percent}%</span></div><div className="track"><i style={{ width: `${percent}%` }} /></div></div>
     </div>
   );
