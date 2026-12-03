@@ -10,7 +10,10 @@ import './style.css';
 
 const topicNames = ['Custos', 'Riscos', 'Comunicação', 'Qualidade', 'Aquisições'];
 const storageKey = 'gpti-simulados-v1';
-const emptySaved = { attempts: [], drafts: {}, correctionPreference: null };
+const emptySaved = { attempts: [], practiceAnswers: [], drafts: {}, correctionPreference: null };
+const questionsById = new Map(quizzes.flatMap((quiz, index) =>
+  quiz.questions.map((question) => [question.id, { ...question, topic: topicNames[index] }]),
+));
 
 function readSaved() {
   try {
@@ -229,6 +232,14 @@ function App() {
     URL.revokeObjectURL(url);
   };
 
+  const recordPracticeAnswer = (question, selected) => {
+    const correct = selected.toUpperCase() === question.answer.toUpperCase();
+    setSaved((previous) => ({
+      ...previous,
+      practiceAnswers: [...previous.practiceAnswers, { questionId: question.id, selected, correct }],
+    }));
+  };
+
   const openSavedAttempt = (result) => {
     setAttempt(result);
     setScreen('result');
@@ -264,7 +275,7 @@ function App() {
               onStart={startExam}
             />
           )}
-          {screen === 'stats' && <StatsPage attempts={saved.attempts} onBack={goHome} />}
+          {screen === 'stats' && <StatsPage attempts={saved.attempts} practiceAnswers={saved.practiceAnswers} onPracticeAnswer={recordPracticeAnswer} onBack={goHome} />}
           {screen === 'history' && (
             <HistoryPage
               attempts={saved.attempts}
@@ -450,11 +461,17 @@ function PageHeading({ back, label, title, description }) {
   );
 }
 
-function StatsPage({ attempts, onBack }) {
+function StatsPage({ attempts, practiceAnswers, onPracticeAnswer, onBack }) {
   const [filter, setFilter] = useState('all');
-  const filteredAnswers = attempts.flatMap((attempt) => attempt.answers
-    .filter((answer) => filter === 'all' || answer.question.topic === filter)
-    .map((answer) => ({ ...answer, attemptTitle: attempt.title, attemptDate: attempt.date })));
+  const [practiceQuestion, setPracticeQuestion] = useState(null);
+
+  const matchesTopic = (answer) => filter === 'all' || answer.question.topic === filter;
+  const relevantAttempts = attempts.filter((attempt) => attempt.answers.some(matchesTopic));
+  const relevantPractice = practiceAnswers.flatMap((answer) => {
+    const question = questionsById.get(answer.questionId);
+    return question && matchesTopic({ question }) ? [{ ...answer, question }] : [];
+  });
+  const filteredAnswers = [...relevantAttempts.flatMap((attempt) => attempt.answers.filter(matchesTopic)), ...relevantPractice];
   const questionMap = new Map();
   filteredAnswers.forEach((answer) => {
     const question = answer.question;
@@ -469,7 +486,7 @@ function StatsPage({ attempts, onBack }) {
   const difficult = questions.filter((item) => item.errors > 0);
   const answered = filteredAnswers.filter((answer) => answer.selected).length;
   const correct = filteredAnswers.filter((answer) => answer.selected && answer.correct).length;
-  const relevantAttempts = attempts.filter((attempt) => filter === 'all' || attempt.answers.some((answer) => answer.question.topic === filter)).length;
+  const attemptCount = relevantAttempts.length + relevantPractice.length;
 
   return (
     <section className="page-wrap stats-page">
@@ -482,11 +499,11 @@ function StatsPage({ attempts, onBack }) {
         </select>
       </div>
       <div className="stats-summary">
-        <article><small>TENTATIVAS NO FILTRO</small><b>{relevantAttempts}</b></article>
+        <article><small>TENTATIVAS NO FILTRO</small><b>{attemptCount}</b></article>
         <article><small>RESPOSTAS AVALIADAS</small><b>{answered}</b></article>
         <article><small>APROVEITAMENTO</small><b>{answered ? Math.round(correct / answered * 100) : 0}%</b></article>
       </div>
-      {attempts.length === 0 ? (
+      {attempts.length === 0 && practiceAnswers.length === 0 ? (
         <div className="history-empty"><span className="empty-icon"><BarChart3 size={22} /></span><b>Sem dados para analisar</b><p>Finalize um simulado para ver suas estatísticas aqui.</p></div>
       ) : difficult.length === 0 ? (
         <div className="history-empty"><span className="empty-icon"><CheckCircle2 size={22} /></span><b>Nenhum erro neste filtro</b><p>{filteredAnswers.length ? 'Até agora, você acertou todas as questões respondidas neste filtro.' : 'Não há tentativas salvas para este tema.'}</p></div>
@@ -494,14 +511,28 @@ function StatsPage({ attempts, onBack }) {
         <div className="stats-question-list">
           <div className="stats-list-heading"><div><h2>Questões para revisar</h2><p>Ordenadas pelo número de erros acumulados.</p></div><span>{difficult.length} {difficult.length === 1 ? 'questão' : 'questões'}</span></div>
           {difficult.map(({ question, correct: hits, errors, blank, appearances }) => (
-            <article className="stats-question" key={question.id}>
-              <div className="stats-question-top"><span>{question.topic} · Questão {question.number}</span><b>{errors} {errors === 1 ? 'erro' : 'erros'}</b></div>
-              <p>{question.text}</p>
-              <div className="stats-metrics"><span>Erros <b>{errors}</b></span><span>Acertos <b>{hits}</b></span><span>Em branco <b>{blank}</b></span><span>Aparições <b>{appearances}</b></span><span>Taxa de erro <b>{Math.round(errors / Math.max(1, errors + hits) * 100)}%</b></span></div>
-              <details className="stats-answer"><summary>Revisar resposta correta</summary><p>{question.answer.toUpperCase()} — {question.options.find((option) => option.key === question.answer.toUpperCase())?.text}</p></details>
-            </article>
+            <button
+              type="button"
+              className="stats-question stats-question-trigger"
+              key={question.id}
+              aria-haspopup="dialog"
+              onClick={() => setPracticeQuestion(question)}
+            >
+              <span className="stats-question-top"><span>{question.topic} · Questão {question.number}</span><b>{errors} {errors === 1 ? 'erro' : 'erros'}</b></span>
+              <span className="review-question-text">{question.text}</span>
+              <span className="stats-metrics"><span>Erros <b>{errors}</b></span><span>Acertos <b>{hits}</b></span><span>Em branco <b>{blank}</b></span><span>Aparições <b>{appearances}</b></span><span>Taxa de erro <b>{Math.round(errors / Math.max(1, errors + hits) * 100)}%</b></span></span>
+              <span className="stats-practice-label">Refazer questão <ChevronRight size={16} aria-hidden="true" /></span>
+            </button>
           ))}
         </div>
+      )}
+      {practiceQuestion && (
+        <QuestionReviewDialog
+          question={practiceQuestion}
+          number={practiceQuestion.number}
+          onAnswer={(selected) => onPracticeAnswer(practiceQuestion, selected)}
+          onClose={() => setPracticeQuestion(null)}
+        />
       )}
     </section>
   );
@@ -704,8 +735,9 @@ function ResultPage({ attempt, onBack, onHome, onExport, onHistory }) {
         ))}
       </section>
       {reviewIndex !== null && (
-        <ResultQuestionDialog
-          answer={attempt.answers[reviewIndex]}
+        <QuestionReviewDialog
+          question={attempt.answers[reviewIndex].question}
+          savedSelection={attempt.answers[reviewIndex].selected}
           number={reviewIndex + 1}
           onClose={() => setReviewIndex(null)}
         />
@@ -715,11 +747,19 @@ function ResultPage({ attempt, onBack, onHome, onExport, onHistory }) {
   );
 }
 
-function ResultQuestionDialog({ answer, number, onClose }) {
+function QuestionReviewDialog({ question, savedSelection, number, onAnswer, onClose }) {
   const dialogRef = useRef(null);
-  const { question, selected } = answer;
-  const selectedKey = selected?.toUpperCase();
+  const [practiceSelection, setPracticeSelection] = useState(null);
+  const isPractice = Boolean(onAnswer);
+  const selectedKey = (isPractice ? practiceSelection : savedSelection)?.toUpperCase();
+  const showCorrection = !isPractice || Boolean(selectedKey);
   const answerKey = question.answer.toUpperCase();
+
+  const selectOption = (key) => {
+    if (practiceSelection) return;
+    setPracticeSelection(key);
+    onAnswer(key);
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -749,28 +789,46 @@ function ResultQuestionDialog({ answer, number, onClose }) {
           </button>
         </header>
         <p className="result-question-prompt">{question.text}</p>
-        {!selectedKey && <p className="result-question-blank">Você deixou esta questão em branco.</p>}
+        {!isPractice && !selectedKey && (
+          <p className="result-question-blank">Você deixou esta questão em branco.</p>
+        )}
         <ul className="options result-question-options">
           {question.options.map((option) => {
             const key = option.key.toUpperCase();
             const isSelected = key === selectedKey;
-            const isCorrect = key === answerKey;
+            const isCorrect = showCorrection && key === answerKey;
             const statusClass = isCorrect ? 'correct' : isSelected ? 'wrong' : '';
-            return (
-              <li key={option.key} className={`option ${statusClass}`}>
+            const contents = (
+              <>
                 <span className="option-letter">{option.key}</span>
-                <div>
-                  <span>{option.text}</span>
+                <span>
+                  {option.text}
                   {(isSelected || isCorrect) && (
                     <span className="result-option-label">
                       {isSelected && 'Sua resposta'}{isSelected && isCorrect && ' · '}{isCorrect && 'Resposta correta'}
                     </span>
                   )}
-                </div>
+                </span>
+              </>
+            );
+            return (
+              <li key={option.key}>
+                {isPractice ? (
+                  <button type="button" className={`option ${statusClass}`} aria-disabled={showCorrection} onClick={() => selectOption(key)}>
+                    {contents}
+                  </button>
+                ) : (
+                  <div className={`option ${statusClass}`}>{contents}</div>
+                )}
               </li>
             );
           })}
         </ul>
+        {isPractice && (
+          <div role="status" className={`feedback ${selectedKey === answerKey ? 'good' : 'bad'}`}>
+            {selectedKey && (selectedKey === answerKey ? 'Você acertou. Tentativa registrada.' : 'Você errou. Tentativa registrada.')}
+          </div>
+        )}
       </div>
     </dialog>
   );

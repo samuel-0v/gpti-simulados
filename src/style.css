@@ -368,7 +368,6 @@
 
 .result-question-options .option {
   font-size: 14px;
-  pointer-events: none;
   overflow-wrap: anywhere;
 }
 
@@ -390,3 +389,27 @@
 
 .theme-dark .result-question-options .correct .result-option-label { color: #96dfb6; }
 .theme-dark .result-question-options .wrong .result-option-label { color: #ffb3b3; }
+
+.stats-question-trigger {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+.stats-question-trigger:hover { background: #f2f6fc; }
+.theme-dark .stats-question-trigger:hover { background: #203145; }
+
+.stats-practice-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.result-question-options .option[aria-disabled="true"] {
+  cursor: default;
+  pointer-events: none;
+}
